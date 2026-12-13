@@ -1,8 +1,15 @@
 "use client";
 
 import React from "react";
-import type { Program } from "@/types";
+import type { MealType, Program } from "@/types";
 import { formatPersianMoney, formatPersianNumber } from "@/utils/date";
+import {
+  getMealTheme,
+  getProgramAverageScore,
+  getProgramMealName,
+  getProgramMealTypeId,
+  getProgramVoteCount,
+} from "@/utils/meal";
 import { StarIcon, CheckCircleIcon } from "./Icons";
 
 interface FoodItemProps {
@@ -10,7 +17,7 @@ interface FoodItemProps {
   selfId: number;
   isReserved: boolean;
   isActionLoading: boolean;
-  mealCategory?: "lunch" | "dinner";
+  mealTypes?: MealType[];
   onToggleReserve: (program: Program, selfId: number, isReserved: boolean) => void;
 }
 
@@ -19,20 +26,16 @@ export const FoodItem: React.FC<FoodItemProps> = ({
   selfId,
   isReserved,
   isActionLoading,
-  mealCategory,
+  mealTypes,
   onToggleReserve,
 }) => {
-  const averageScore = program.programFoodTypes?.[0]?.foodList?.[0]?.averageScore;
+  const averageScore = getProgramAverageScore(program);
+  const voteCount = getProgramVoteCount(program);
   const priceInToman = Math.round(program.price / 10);
 
-  // Meal type badge: "خوابگاه" or explicit "شام" is dinner, everything else is lunch
-  const isDinner = mealCategory === "dinner" || program.foodTypeTitle?.includes("شام");
-
-  const mealBadgeColor = isDinner
-    ? "bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
-    : "bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800";
-
-  const mealBadgeLabel = isDinner ? "شام" : "ناهار";
+  const mealTypeId = getProgramMealTypeId(program);
+  const mealBadgeLabel = getProgramMealName(program, mealTypes);
+  const mealTheme = getMealTheme(mealTypeId);
 
   return (
     <div
@@ -59,7 +62,7 @@ export const FoodItem: React.FC<FoodItemProps> = ({
         {/* Metadata: Meal type & Star score */}
         <div className="flex flex-wrap items-center gap-1.5 mt-2">
           <span
-            className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border ${mealBadgeColor}`}
+            className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border ${mealTheme.badgeClass}`}
           >
             {mealBadgeLabel}
             {program.foodTypeTitle ? ` · ${program.foodTypeTitle}` : ""}
@@ -68,7 +71,11 @@ export const FoodItem: React.FC<FoodItemProps> = ({
           {averageScore !== undefined && averageScore !== null && (
             <span
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800/60"
-              title={`امتیاز میانگین: ${averageScore}`}
+              title={
+                voteCount !== undefined
+                  ? `امتیاز میانگین: ${averageScore} (${formatPersianNumber(voteCount, 0)} رأی)`
+                  : `امتیاز میانگین: ${averageScore}`
+              }
             >
               <StarIcon className="w-3 h-3 text-amber-500 fill-amber-500" />
               <span>{formatPersianNumber(averageScore, 1)}</span>

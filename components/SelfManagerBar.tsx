@@ -1,22 +1,23 @@
 "use client";
 
 import React, { useState } from "react";
-import type { Self } from "@/types";
-import { EyeIcon, EyeOffIcon, SunIcon, MoonIcon } from "./Icons";
+import type { MealType, Program, Self } from "@/types";
+import { getMealTheme, getSelfMealTypes } from "@/utils/meal";
+import { EyeIcon, EyeOffIcon, MealIcon, UtensilsIcon } from "./Icons";
 
 interface SelfManagerBarProps {
   selfs: Self[];
+  programs?: Record<number, Program[]>;
+  mealTypes?: MealType[];
   hiddenSelfIds: Set<number>;
   onToggleHideSelf: (selfId: number) => void;
   onShowAllSelfs: () => void;
 }
 
-function isDormitorySelf(selfName: string): boolean {
-  return selfName.includes("خوابگاه");
-}
-
 export const SelfManagerBar: React.FC<SelfManagerBarProps> = ({
   selfs,
+  programs,
+  mealTypes,
   hiddenSelfIds,
   onToggleHideSelf,
   onShowAllSelfs,
@@ -76,29 +77,57 @@ export const SelfManagerBar: React.FC<SelfManagerBarProps> = ({
           <div className="mt-3 pt-3 border-t border-[var(--line)]/60 flex flex-wrap items-center gap-1.5 animate-in fade-in">
             {selfs.map((self) => {
               const isHidden = hiddenSelfIds.has(self.id);
-              const isDorm = isDormitorySelf(self.name);
+              const selfMeals = getSelfMealTypes(programs?.[self.id] || [], mealTypes);
+              const singleTheme =
+                selfMeals.length === 1 ? getMealTheme(selfMeals[0].id) : null;
+
+              const chipStyle = isHidden
+                ? "bg-[var(--bg)] text-[var(--mute)] border-[var(--line)] opacity-55 hover:opacity-85 line-through decoration-zinc-400"
+                : singleTheme
+                ? singleTheme.pillClass
+                : selfMeals.length > 1
+                ? "bg-emerald-50/60 dark:bg-emerald-950/30 text-[var(--ink)] border-emerald-200/80 dark:border-emerald-800/70 shadow-2xs hover:border-emerald-400"
+                : "bg-[var(--bg)] text-[var(--ink)] border-[var(--line)] shadow-2xs hover:border-zinc-400";
+
+              const mealNamesText = selfMeals.map((m) => m.name).join("، ");
+              const titleText = isHidden
+                ? `نمایش سلف ${self.name}`
+                : mealNamesText
+                ? `پنهان کردن ${self.name} (${mealNamesText})`
+                : `پنهان کردن سلف ${self.name}`;
 
               return (
                 <button
                   key={self.id}
                   type="button"
                   onClick={() => onToggleHideSelf(self.id)}
-                  title={isHidden ? `نمایش سلف ${self.name}` : `پنهان کردن سلف ${self.name}`}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
-                    isHidden
-                      ? "bg-[var(--bg)] text-[var(--mute)] border-[var(--line)] opacity-55 hover:opacity-85 line-through decoration-zinc-400"
-                      : isDorm
-                      ? "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-950 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800 shadow-2xs hover:border-indigo-400"
-                      : "bg-amber-50 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200 border-amber-200 dark:border-amber-800 shadow-2xs hover:border-amber-400"
-                  }`}
+                  title={titleText}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${chipStyle}`}
                 >
-                  {isDorm ? (
-                    <MoonIcon className="w-3 h-3 text-indigo-500 shrink-0" />
+                  {selfMeals.length > 0 ? (
+                    <span className="inline-flex items-center gap-0.5 shrink-0">
+                      {selfMeals.map((mt) => {
+                        const theme = getMealTheme(mt.id);
+                        return (
+                          <MealIcon
+                            key={mt.id}
+                            kind={theme.icon}
+                            className={`w-3 h-3 ${theme.iconClass}`}
+                          />
+                        );
+                      })}
+                    </span>
                   ) : (
-                    <SunIcon className="w-3 h-3 text-amber-500 shrink-0" />
+                    <UtensilsIcon className="w-3 h-3 text-[var(--mute)] shrink-0" />
                   )}
 
                   <span className="truncate max-w-[180px]">{self.name}</span>
+
+                  {selfMeals.length > 1 && !isHidden && (
+                    <span className="text-[10px] text-[var(--mute)] font-normal">
+                      ({selfMeals.map((m) => m.name).join(" + ")})
+                    </span>
+                  )}
 
                   <span className="text-[10px] opacity-75">
                     {isHidden ? (

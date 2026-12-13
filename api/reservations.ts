@@ -4,6 +4,7 @@ import type {
   ProgramsPayload,
   Program,
   UserReserve,
+  MealType,
   DiningData,
   ReserveRequestPayload,
   ApiResponse,
@@ -83,6 +84,7 @@ export async function loadAllWeekData(
 
   const programs: Record<number, Program[]> = {};
   const reserves: UserReserve[] = [];
+  const mealTypesById = new Map<number, MealType>();
   const seenReserveKeys = new Set<string>();
   let failedCount = 0;
 
@@ -94,6 +96,14 @@ export async function loadAllWeekData(
     }
 
     const payload = (res.value || {}) as ProgramsPayload;
+    if (Array.isArray(payload.mealTypes)) {
+      for (const mt of payload.mealTypes) {
+        if (mt && typeof mt.id === "number" && !mealTypesById.has(mt.id)) {
+          mealTypesById.set(mt.id, mt);
+        }
+      }
+    }
+
     const rawPayload = payload as Record<string, unknown>;
     const rawPrograms =
       payload.selfWeekPrograms ||
@@ -123,7 +133,7 @@ export async function loadAllWeekData(
       const key =
         r.id !== undefined && r.id !== null
           ? `id_${r.id}`
-          : `${itemWithSelf.selfId}_${itemWithSelf.programDate}_${itemWithSelf.foodTypeId}_${itemWithSelf.programId || ""}`;
+          : `${itemWithSelf.selfId}_${itemWithSelf.programDate}_${itemWithSelf.mealTypeId ?? ""}_${itemWithSelf.foodTypeId}_${itemWithSelf.foodId ?? ""}_${itemWithSelf.programId || ""}`;
 
       if (!seenReserveKeys.has(key)) {
         seenReserveKeys.add(key);
@@ -132,8 +142,12 @@ export async function loadAllWeekData(
     }
   });
 
+  const mealTypes = Array.from(mealTypesById.values()).sort(
+    (a, b) => (a.disPriority ?? a.id) - (b.disPriority ?? b.id)
+  );
+
   return {
-    data: { programs, reserves },
+    data: { programs, reserves, mealTypes },
     failedCount,
   };
 }

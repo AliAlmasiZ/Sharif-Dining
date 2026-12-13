@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { Self } from "@/types";
+import type { MealType, Self } from "@/types";
 import { formatPersian } from "@/utils/date";
 import {
   CalendarIcon,
@@ -20,6 +20,7 @@ interface HeaderProps {
   username: string;
   weekStart: Date;
   selfs: Self[];
+  mealTypes: MealType[];
   selectedSelfId: number | null;
   selectedMealFilter: string;
   searchQuery: string;
@@ -42,6 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
   username,
   weekStart,
   selfs,
+  mealTypes,
   selectedSelfId,
   selectedMealFilter,
   searchQuery,
@@ -188,23 +190,27 @@ export const Header: React.FC<HeaderProps> = ({
             </select>
 
             {/* Meal filter pills */}
-            <div className="flex items-center gap-1 bg-[var(--bg)] p-0.5 rounded-lg border border-[var(--line)]">
-              {["all", "lunch", "dinner"].map((meal) => {
-                const label =
-                  meal === "all" ? "همه وعده‌ها" : meal === "lunch" ? "ناهار" : "شام";
-                const isActive = selectedMealFilter === meal;
+            <div className="flex items-center flex-wrap gap-1 bg-[var(--bg)] p-0.5 rounded-lg border border-[var(--line)]">
+              {[
+                { key: "all", label: "همه وعده‌ها" },
+                ...mealTypes.map((mt) => ({
+                  key: String(mt.id),
+                  label: mt.name,
+                })),
+              ].map((meal) => {
+                const isActive = selectedMealFilter === meal.key;
                 return (
                   <button
-                    key={meal}
+                    key={meal.key}
                     type="button"
-                    onClick={() => onSelectMealFilter(meal)}
+                    onClick={() => onSelectMealFilter(meal.key)}
                     className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                       isActive
                         ? "bg-[var(--accent)] text-[var(--accent-ink)] shadow-2xs"
                         : "text-[var(--mute)] hover:text-[var(--ink)]"
                     }`}
                   >
-                    {label}
+                    {meal.label}
                   </button>
                 );
               })}

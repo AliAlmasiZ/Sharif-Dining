@@ -3,6 +3,13 @@
 import React, { useMemo } from "react";
 import type { DiningData, Self } from "@/types";
 import { formatPersianMoney, formatPersianNumber } from "@/utils/date";
+import {
+  doesReserveMatchProgram,
+  getMealTypeNameById,
+  getProgramMealTypeId,
+  isReserveSelected,
+  mergeMealTypes,
+} from "@/utils/meal";
 import { CheckCircleIcon, WalletIcon, UtensilsIcon } from "./Icons";
 
 interface StatsSummaryProps {
@@ -12,38 +19,47 @@ interface StatsSummaryProps {
 
 export const StatsSummary: React.FC<StatsSummaryProps> = ({ data, selfs }) => {
   const stats = useMemo(() => {
-    const selectedReserves = data.reserves.filter((r) => {
-      return (
-        r.selected === true ||
-        (r as unknown as { selected?: number }).selected === 1 ||
-        (typeof (r as unknown as { selectedCount?: number }).selectedCount === "number" &&
-          ((r as unknown as { selectedCount: number }).selectedCount > 0)) ||
-        (typeof (r as unknown as { count?: number }).count === "number" &&
-          ((r as unknown as { count: number }).count > 0))
-      );
-    });
+    const selectedReserves = data.reserves.filter(isReserveSelected);
     const count = selectedReserves.length;
+    const allMealTypes = mergeMealTypes(data.mealTypes, data.programs);
 
-    // Calculate total price of reserved meals
     let totalPrice = 0;
+    const mealCounts = new Map<number, number>();
+
     for (const r of selectedReserves) {
       const selfPrograms = data.programs[r.selfId] || [];
-      const rDate = String(r.programDate || "").slice(0, 10);
-      const prog = selfPrograms.find((p) => {
-        if (r.programId && p.programId && String(r.programId) === String(p.programId)) {
-          return true;
-        }
-        return p.date === rDate && String(p.foodTypeId) === String(r.foodTypeId);
-      });
-      if (prog && prog.price) {
-        totalPrice += prog.price;
+      const prog = selfPrograms.find((p) => doesReserveMatchProgram(r, r.selfId, p));
+
+      const unitPrice = prog?.price ?? r.price ?? 0;
+      if (unitPrice) {
+        totalPrice += unitPrice;
+      }
+
+      const mealTypeId =
+        r.mealTypeId !== undefined && r.mealTypeId !== null
+          ? Number(r.mealTypeId)
+          : prog
+          ? getProgramMealTypeId(prog)
+          : undefined;
+
+      if (mealTypeId !== undefined && !Number.isNaN(mealTypeId)) {
+        mealCounts.set(mealTypeId, (mealCounts.get(mealTypeId) || 0) + 1);
       }
     }
+
+    const mealBreakdown = allMealTypes
+      .filter((mt) => (mealCounts.get(mt.id) || 0) > 0)
+      .map((mt) => ({
+        id: mt.id,
+        name: getMealTypeNameById(mt.id, allMealTypes),
+        count: mealCounts.get(mt.id) || 0,
+      }));
 
     const priceInToman = Math.round(totalPrice / 10);
 
     return {
       count,
+      mealBreakdown,
       totalPrice,
       priceInToman,
       activeSelfsCount: selfs.length,
@@ -58,11 +74,22 @@ export const StatsSummary: React.FC<StatsSummaryProps> = ({ data, selfs }) => {
           <div className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <CheckCircleIcon className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="text-[11px] text-[var(--mute)]">رزروهای این هفته</div>
-            <div className="text-sm sm:text-base font-bold text-[var(--ink)]">
-              {formatPersianNumber(stats.count, 0)}{" "}
-              <span className="text-xs font-normal text-[var(--mute)]">وعده</span>
+            <div className="flex flex-wrap items-baseline gap-1.5">
+              <span className="text-sm sm:text-base font-bold text-[var(--ink)]">
+                {formatPersianNumber(stats.count, 0)}{" "}
+                <span className="text-xs font-normal text-[var(--mute)]">وعده</span>
+              </span>
+              {stats.mealBreakdown.length > 0 && (
+                <span className="text-[10px] text-[var(--mute)] truncate">
+                  (
+                  {stats.mealBreakdown
+                    .map((m) => `${formatPersianNumber(m.count, 0)} ${m.name}`)
+                    .join(" · ")}
+                  )
+                </span>
+              )}
             </div>
           </div>
         </div>

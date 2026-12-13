@@ -1,19 +1,27 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import type { Self, Program, DiningData } from "@/types";
+import React, { useCallback, useMemo, useState } from "react";
+import type { Self, Program, DiningData, MealType } from "@/types";
 import { FoodItem } from "./FoodItem";
 import { SelfManagerBar } from "./SelfManagerBar";
 import { formatPersian, formatDateIso, getWeekDays } from "@/utils/date";
 import {
+  doesReserveMatchProgram,
+  getMealTheme,
+  getProgramFoodId,
+  getProgramMealTypeId,
+  isReserveSelected,
+  mergeMealTypes,
+  type MealTheme,
+} from "@/utils/meal";
+import {
   CalendarIcon,
   UtensilsIcon,
-  SunIcon,
-  MoonIcon,
   EyeOffIcon,
   TableIcon,
   LayoutGridIcon,
   ListIcon,
+  MealIcon,
 } from "./Icons";
 
 export type GridLayoutMode = "days-col" | "cards" | "daily";
@@ -31,20 +39,27 @@ interface WeekGridProps {
   reservingProgramIds: Set<number>;
   onToggleHideSelf: (selfId: number) => void;
   onShowAllSelfs: () => void;
+  onResetFilters?: () => void;
   onLayoutModeChange: (mode: GridLayoutMode) => void;
   onToggleReserve: (program: Program, selfId: number, isReserved: boolean) => void;
 }
 
-/**
- * Domain rule: Any self or food containing "خوابگاه" is Dinner (شام), everything else is Lunch (ناهار)
- */
-function isDormitorySelf(selfName: string): boolean {
-  return selfName.includes("خوابگاه");
+interface MealSectionMatrix {
+  mealType: MealType;
+  theme: MealTheme;
+  rows: Self[];
 }
 
-function isDinnerItem(selfName: string, p: Program): boolean {
-  const combined = `${selfName} ${p.foodTypeTitle || ""} ${p.foodName || ""}`;
-  return combined.includes("خوابگاه") || combined.includes("شام");
+interface DayMealGroup {
+  self: Self;
+  foods: Program[];
+}
+
+interface DayMealSection {
+  mealType: MealType;
+  theme: MealTheme;
+  groups: DayMealGroup[];
+  totalFoods: number;
 }
 
 export const WeekGrid: React.FC<WeekGridProps> = ({
@@ -60,11 +75,14 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
   reservingProgramIds,
   onToggleHideSelf,
   onShowAllSelfs,
+  onResetFilters,
   onLayoutModeChange,
   onToggleReserve,
 }) => {
   // 6 days of the week: Saturday to Thursday (Friday omitted)
   const weekDays = useMemo(() => getWeekDays(weekStart, 6), [weekStart]);
+  const weekDateKeys = useMemo(() => weekDays.map(formatDateIso), [weekDays]);
+  const weekDateKeySet = useMemo(() => new Set(weekDateKeys), [weekDateKeys]);
   const todayIso = useMemo(() => formatDateIso(new Date()), []);
 
   // For daily mode: which day is currently active (defaults to today if in range, otherwise day 0 - Saturday)
@@ -73,45 +91,16 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
     return idx !== -1 ? idx : 0;
   });
 
-  // Check if program is reserved
-  const checkIsReserved = (selfId: number, program: Program): boolean => {
-    return data.reserves.some((r) => {
-      // 1. Check if selected / active
-      const isSelected =
-        r.selected === true ||
-        (r as unknown as { selected?: number }).selected === 1 ||
-        (typeof (r as unknown as { selectedCount?: number }).selectedCount === "number" &&
-          ((r as unknown as { selectedCount: number }).selectedCount > 0)) ||
-        (typeof (r as unknown as { count?: number }).count === "number" &&
-          ((r as unknown as { count: number }).count > 0));
+  const orderedMealTypes = useMemo(
+    () => mergeMealTypes(data.mealTypes, data.programs),
+    [data.mealTypes, data.programs]
+  );
 
-      if (!isSelected) return false;
-
-      // 2. Direct programId match (if both available)
-      if (
-        r.programId &&
-        program.programId &&
-        String(r.programId) === String(program.programId)
-      ) {
-        return true;
-      }
-
-      // 3. Match by date (first 10 chars: YYYY-MM-DD to ignore timestamp)
-      const rDate = String(r.programDate || "").slice(0, 10);
-      const pDate = String(program.date || "").slice(0, 10);
-      if (!rDate || !pDate || rDate !== pDate) return false;
-
-      // 4. Match by foodTypeId
-      if (String(r.foodTypeId) !== String(program.foodTypeId)) return false;
-
-      // 5. Match by selfId (if r.selfId is available)
-      if (r.selfId && selfId && String(r.selfId) !== String(selfId)) {
-        return false;
-      }
-
-      return true;
-    });
-  };
+  const checkIsReserved = useCallback(
+    (selfId: number, program: Program): boolean =>
+      data.reserves.some((r) => doesReserveMatchProgram(r, selfId, program)),
+    [data.reserves]
+  );
 
   // Filter selfs: exclude hidden selfs and respect single selected self if active
   const visibleSelfs = useMemo(() => {
@@ -122,48 +111,28 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
     });
   }, [selfs, hiddenSelfIds, selectedSelfId]);
 
-  // Split visible selfs into Campus (Lunch) and Dormitory (Dinner)
-  const { lunchSelfs, dinnerSelfs } = useMemo(() => {
-    const lunch: Self[] = [];
-    const dinner: Self[] = [];
-
-    for (const s of visibleSelfs) {
-      if (isDormitorySelf(s.name)) {
-        if (selectedMealFilter === "all" || selectedMealFilter === "dinner") {
-          dinner.push(s);
-        }
-      } else {
-        if (selectedMealFilter === "all" || selectedMealFilter === "lunch") {
-          lunch.push(s);
-        }
-      }
-    }
-
-    return { lunchSelfs: lunch, dinnerSelfs: dinner };
-  }, [visibleSelfs, selectedMealFilter]);
-
-  // Filter program items based on hidden, meal, and search query
-  const filterPrograms = React.useCallback(
-    (programs: Program[], dateKey: string, selfName: string): Program[] => {
+  // Filter program items based on date, meal type, hidden toggle, and search query
+  const filterPrograms = useCallback(
+    (programs: Program[], dateKey: string, targetMealTypeId?: number): Program[] => {
       const trimmedQuery = searchQuery.trim().toLowerCase();
 
       return programs.filter((p) => {
-        // Must match day
-        if (p.date !== dateKey) return false;
+        const pDate = String(p.date || "").slice(0, 10);
+        if (pDate !== dateKey) return false;
 
-        // Hidden filter
         if (!showHidden && p.hideInPanel) return false;
 
-        // Meal filter: "خوابگاه" is dinner, anything else is lunch
-        const isDinner = isDinnerItem(selfName, p);
-        if (selectedMealFilter === "lunch" && isDinner) {
+        const pMealTypeId = getProgramMealTypeId(p);
+        if (targetMealTypeId !== undefined && pMealTypeId !== targetMealTypeId) {
           return false;
         }
-        if (selectedMealFilter === "dinner" && !isDinner) {
+        if (
+          selectedMealFilter !== "all" &&
+          String(pMealTypeId) !== selectedMealFilter
+        ) {
           return false;
         }
 
-        // Search query
         if (trimmedQuery && !p.foodName.toLowerCase().includes(trimmedQuery)) {
           return false;
         }
@@ -174,82 +143,124 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
     [searchQuery, showHidden, selectedMealFilter]
   );
 
-  // Count reservations per day for indicators
-  const getDayReserveCount = (day: Date): number => {
-    const dateKey = formatDateIso(day);
-    return data.reserves.filter((r) => {
-      const isSelected =
-        r.selected === true ||
-        (r as unknown as { selected?: number }).selected === 1 ||
-        (typeof (r as unknown as { selectedCount?: number }).selectedCount === "number" &&
-          ((r as unknown as { selectedCount: number }).selectedCount > 0)) ||
-        (typeof (r as unknown as { count?: number }).count === "number" &&
-          ((r as unknown as { count: number }).count > 0));
-
-      if (!isSelected) return false;
-      const rDate = String(r.programDate || "").slice(0, 10);
-      return rDate === dateKey;
-    }).length;
-  };
-
-  // Foods for a specific cell (selfId x dateKey)
-  const getCellFoods = React.useCallback(
-    (selfId: number, dateKey: string, selfName: string): Program[] => {
+  const getCellFoods = useCallback(
+    (selfId: number, dateKey: string, targetMealTypeId?: number): Program[] => {
       const selfPrograms = data.programs[selfId] || [];
-      return filterPrograms(selfPrograms, dateKey, selfName);
+      return filterPrograms(selfPrograms, dateKey, targetMealTypeId);
     },
     [data.programs, filterPrograms]
   );
 
-  // Group foods into Lunch and Dinner for a given day (for cards & daily view)
-  const getDayMealGroups = React.useCallback(
-    (dateKey: string) => {
-      const lunchGroups: { self: Self; foods: Program[] }[] = [];
-      const dinnerGroups: { self: Self; foods: Program[] }[] = [];
+  // Count reservations per day for indicators
+  const getDayReserveCount = useCallback(
+    (day: Date): number => {
+      const dateKey = formatDateIso(day);
+      return data.reserves.filter((r) => {
+        if (!isReserveSelected(r)) return false;
+        const rDate = String(r.programDate || "").slice(0, 10);
+        return rDate === dateKey;
+      }).length;
+    },
+    [data.reserves]
+  );
 
-      for (const self of visibleSelfs) {
-        const allFiltered = getCellFoods(self.id, dateKey, self.name);
+  // Check if visible selfs have any raw programs in this week (to distinguish empty menu vs filtered-out)
+  const hasAnyWeekPrograms = useMemo(() => {
+    return visibleSelfs.some((self) =>
+      (data.programs[self.id] || []).some((p) =>
+        weekDateKeySet.has(String(p.date || "").slice(0, 10))
+      )
+    );
+  }, [visibleSelfs, data.programs, weekDateKeySet]);
 
-        const lunchFoods: Program[] = [];
-        const dinnerFoods: Program[] = [];
+  // Build Matrix View sections: each meal type gets its own section with selfs that offer it
+  const matrixSections: MealSectionMatrix[] = useMemo(() => {
+    const sections: MealSectionMatrix[] = [];
 
-        for (const p of allFiltered) {
-          if (isDinnerItem(self.name, p)) {
-            dinnerFoods.push(p);
-          } else {
-            lunchFoods.push(p);
+    for (const mealType of orderedMealTypes) {
+      if (
+        selectedMealFilter !== "all" &&
+        String(mealType.id) !== selectedMealFilter
+      ) {
+        continue;
+      }
+
+      const rows = visibleSelfs.filter((self) =>
+        weekDateKeys.some(
+          (dateKey) => getCellFoods(self.id, dateKey, mealType.id).length > 0
+        )
+      );
+
+      if (rows.length > 0) {
+        sections.push({
+          mealType,
+          theme: getMealTheme(mealType.id),
+          rows,
+        });
+      }
+    }
+
+    return sections;
+  }, [orderedMealTypes, selectedMealFilter, visibleSelfs, weekDateKeys, getCellFoods]);
+
+  // Group foods by meal type and then by self for a given day (for cards & daily view)
+  const getDayMealSections = useCallback(
+    (dateKey: string): DayMealSection[] => {
+      const sections: DayMealSection[] = [];
+
+      for (const mealType of orderedMealTypes) {
+        if (
+          selectedMealFilter !== "all" &&
+          String(mealType.id) !== selectedMealFilter
+        ) {
+          continue;
+        }
+
+        const groups: DayMealGroup[] = [];
+        let totalFoods = 0;
+
+        for (const self of visibleSelfs) {
+          const foods = getCellFoods(self.id, dateKey, mealType.id);
+          if (foods.length > 0) {
+            groups.push({ self, foods });
+            totalFoods += foods.length;
           }
         }
 
-        if (lunchFoods.length > 0) {
-          lunchGroups.push({ self, foods: lunchFoods });
-        }
-        if (dinnerFoods.length > 0) {
-          dinnerGroups.push({ self, foods: dinnerFoods });
+        if (groups.length > 0) {
+          sections.push({
+            mealType,
+            theme: getMealTheme(mealType.id),
+            groups,
+            totalFoods,
+          });
         }
       }
 
-      const hasAnyFoods = lunchGroups.length > 0 || dinnerGroups.length > 0;
-
-      return { lunchGroups, dinnerGroups, hasAnyFoods };
+      return sections;
     },
-    [visibleSelfs, getCellFoods]
+    [orderedMealTypes, selectedMealFilter, visibleSelfs, getCellFoods]
   );
 
   // Current day data for daily view
   const currentDay = weekDays[activeDayIndex] || weekDays[0];
   const currentDateKey = formatDateIso(currentDay);
   const isCurrentToday = currentDateKey === todayIso;
-  const currentDayMeals = useMemo(
-    () => getDayMealGroups(currentDateKey),
-    [getDayMealGroups, currentDateKey]
+  const currentDaySections = useMemo(
+    () => getDayMealSections(currentDateKey),
+    [getDayMealSections, currentDateKey]
   );
+
+  const renderProgramKey = (p: Program) =>
+    `${p.programId}-${getProgramMealTypeId(p)}-${p.foodTypeId}-${getProgramFoodId(p) ?? ""}`;
 
   return (
     <div className="w-full pb-16">
       {/* 1. Self Manager Bar (Chips with hide/show toggles) */}
       <SelfManagerBar
         selfs={selfs}
+        programs={data.programs}
+        mealTypes={orderedMealTypes}
         hiddenSelfIds={hiddenSelfIds}
         onToggleHideSelf={onToggleHideSelf}
         onShowAllSelfs={onShowAllSelfs}
@@ -307,12 +318,50 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
       </div>
 
       {/* -------------------------------------------------------------
-          MODE A (PRIMARY): MATRIX VIEW (COLUMNS = DAYS, ROWS = SELFS)
-          FIT 100% WIDTH, NO HORIZONTAL SCROLL!
+          MODE A (PRIMARY): MATRIX VIEW (COLUMNS = DAYS, ROWS = MEAL x SELF)
           ------------------------------------------------------------- */}
       {layoutMode === "days-col" && (
         <div className="w-full px-2 sm:px-4 lg:px-6">
-          {visibleSelfs.length > 0 ? (
+          {selfs.length === 0 ? (
+            <div className="py-16 text-center bg-[var(--panel)] border border-[var(--line)] rounded-2xl flex flex-col items-center justify-center gap-2">
+              <UtensilsIcon className="w-8 h-8 text-[var(--mute)] opacity-50" />
+              <p className="text-sm font-bold text-[var(--ink)]">
+                سلفی برای نمایش یافت نشد
+              </p>
+            </div>
+          ) : visibleSelfs.length === 0 ? (
+            <div className="py-16 text-center bg-[var(--panel)] border border-[var(--line)] rounded-2xl flex flex-col items-center justify-center gap-2">
+              <EyeOffIcon className="w-8 h-8 text-[var(--mute)]" />
+              <p className="text-sm font-bold text-[var(--ink)]">
+                همه سلف‌ها پنهان شده‌اند
+              </p>
+              <button
+                type="button"
+                onClick={onShowAllSelfs}
+                className="px-3 py-1.5 text-xs font-bold bg-[var(--accent)] text-[var(--accent-ink)] rounded-xl cursor-pointer"
+              >
+                نمایش مجدد همه سلف‌ها
+              </button>
+            </div>
+          ) : matrixSections.length === 0 ? (
+            <div className="py-16 text-center bg-[var(--panel)] border border-[var(--line)] rounded-2xl flex flex-col items-center justify-center gap-2">
+              <UtensilsIcon className="w-8 h-8 text-[var(--mute)] opacity-50" />
+              <p className="text-sm font-bold text-[var(--ink)]">
+                {hasAnyWeekPrograms
+                  ? "هیچ غذایی مطابق فیلترها یافت نشد"
+                  : "برنامه‌ای برای این هفته ثبت نشده است"}
+              </p>
+              {hasAnyWeekPrograms && onResetFilters && (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="px-3 py-1.5 text-xs font-bold bg-[var(--accent)] text-[var(--accent-ink)] rounded-xl cursor-pointer"
+                >
+                  پاک کردن فیلترها
+                </button>
+              )}
+            </div>
+          ) : (
             <div className="w-full overflow-x-auto lg:overflow-x-visible custom-scrollbar">
               <table className="w-full border-separate border-spacing-1.5 text-right table-fixed min-w-[900px] lg:min-w-full">
                 <thead>
@@ -370,34 +419,38 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                 </thead>
 
                 <tbody>
-                  {/* --- Section 1: Campus / Lunch Selfs --- */}
-                  {lunchSelfs.length > 0 && (
-                    <>
-                      <tr className="bg-amber-50/70 dark:bg-amber-950/30">
+                  {matrixSections.map(({ mealType, theme, rows }) => (
+                    <React.Fragment key={mealType.id}>
+                      <tr>
                         <td
                           colSpan={7}
-                          className="py-1.5 px-3 rounded-lg text-xs font-bold text-amber-900 dark:text-amber-200 border border-amber-200/60 dark:border-amber-800/40"
+                          className={`py-1.5 px-3 rounded-lg text-xs font-bold border ${theme.bannerClass}`}
                         >
                           <div className="flex items-center gap-1.5">
-                            <SunIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                            <span>وعده ناهار (سلف‌های پردیس و رستوران‌ها)</span>
+                            <MealIcon
+                              kind={theme.icon}
+                              className={`w-3.5 h-3.5 ${theme.iconClass}`}
+                            />
+                            <span>وعده {mealType.name}</span>
                             <span className="text-[10px] opacity-75 font-normal mr-auto">
-                              ({lunchSelfs.length} سلف)
+                              ({rows.length} سلف)
                             </span>
                           </div>
                         </td>
                       </tr>
 
-                      {lunchSelfs.map((self) => (
-                        <tr key={self.id}>
-                          {/* Row Header: Self Name + Hide Button */}
+                      {rows.map((self) => (
+                        <tr key={`${mealType.id}-${self.id}`}>
+                          {/* Row Header: Self Name + Meal Badge + Hide Button */}
                           <th
                             scope="row"
                             className="p-2.5 rounded-xl bg-[var(--panel)] border border-[var(--line)] shadow-2xs align-middle"
                           >
                             <div className="flex items-center justify-between gap-1">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="w-2 h-2 rounded-full shrink-0 bg-amber-500" />
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${theme.dotClass}`}
+                                />
                                 <span
                                   className="text-xs font-bold text-[var(--ink)] truncate"
                                   title={self.name}
@@ -416,8 +469,8 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                                 <EyeOffIcon className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                            <div className="mt-1 text-[10px] text-amber-700 dark:text-amber-400 font-medium">
-                              ناهار (پردیس)
+                            <div className={`mt-1 text-[10px] font-medium ${theme.subTextClass}`}>
+                              وعده {mealType.name}
                             </div>
                           </th>
 
@@ -425,11 +478,11 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                           {weekDays.map((day) => {
                             const dateKey = formatDateIso(day);
                             const isToday = dateKey === todayIso;
-                            const foods = getCellFoods(self.id, dateKey, self.name);
+                            const foods = getCellFoods(self.id, dateKey, mealType.id);
 
                             return (
                               <td
-                                key={`${self.id}-${dateKey}`}
+                                key={`${mealType.id}-${self.id}-${dateKey}`}
                                 className={`p-2 rounded-xl border bg-[var(--panel)] border-[var(--line)] align-top shadow-2xs ${
                                   isToday
                                     ? "ring-1 ring-emerald-500/25 bg-emerald-50/10 dark:bg-emerald-950/10"
@@ -440,14 +493,14 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                                   <div className="flex flex-col gap-2">
                                     {foods.map((p) => (
                                       <FoodItem
-                                        key={`${p.programId}-${p.foodTypeId}`}
+                                        key={renderProgramKey(p)}
                                         program={p}
                                         selfId={self.id}
                                         isReserved={checkIsReserved(self.id, p)}
                                         isActionLoading={reservingProgramIds.has(
                                           p.programId
                                         )}
-                                        mealCategory="lunch"
+                                        mealTypes={orderedMealTypes}
                                         onToggleReserve={onToggleReserve}
                                       />
                                     ))}
@@ -462,126 +515,17 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                           })}
                         </tr>
                       ))}
-                    </>
-                  )}
-
-                  {/* --- Section 2: Dormitory / Dinner Selfs --- */}
-                  {dinnerSelfs.length > 0 && (
-                    <>
-                      <tr className="bg-indigo-50/70 dark:bg-indigo-950/30">
-                        <td
-                          colSpan={7}
-                          className="py-1.5 px-3 rounded-lg text-xs font-bold text-indigo-900 dark:text-indigo-200 border border-indigo-200/60 dark:border-indigo-800/40"
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <MoonIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                            <span>وعده شام (خوابگاه‌ها)</span>
-                            <span className="text-[10px] opacity-75 font-normal mr-auto">
-                              ({dinnerSelfs.length} سلف)
-                            </span>
-                          </div>
-                        </td>
-                      </tr>
-
-                      {dinnerSelfs.map((self) => (
-                        <tr key={self.id}>
-                          {/* Row Header: Self Name + Hide Button */}
-                          <th
-                            scope="row"
-                            className="p-2.5 rounded-xl bg-[var(--panel)] border border-[var(--line)] shadow-2xs align-middle"
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="w-2 h-2 rounded-full shrink-0 bg-indigo-500" />
-                                <span
-                                  className="text-xs font-bold text-[var(--ink)] truncate"
-                                  title={self.name}
-                                >
-                                  {self.name}
-                                </span>
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => onToggleHideSelf(self.id)}
-                                title={`پنهان کردن ${self.name}`}
-                                className="p-1 rounded-md text-[var(--mute)] hover:text-[var(--warn)] hover:bg-[var(--warn-bg)] transition-colors cursor-pointer shrink-0"
-                                aria-label={`پنهان کردن ${self.name}`}
-                              >
-                                <EyeOffIcon className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <div className="mt-1 text-[10px] text-indigo-700 dark:text-indigo-400 font-medium">
-                              شام (خوابگاه)
-                            </div>
-                          </th>
-
-                          {/* 6 Day cells */}
-                          {weekDays.map((day) => {
-                            const dateKey = formatDateIso(day);
-                            const isToday = dateKey === todayIso;
-                            const foods = getCellFoods(self.id, dateKey, self.name);
-
-                            return (
-                              <td
-                                key={`${self.id}-${dateKey}`}
-                                className={`p-2 rounded-xl border bg-[var(--panel)] border-[var(--line)] align-top shadow-2xs ${
-                                  isToday
-                                    ? "ring-1 ring-emerald-500/25 bg-emerald-50/10 dark:bg-emerald-950/10"
-                                    : ""
-                                }`}
-                              >
-                                {foods.length > 0 ? (
-                                  <div className="flex flex-col gap-2">
-                                    {foods.map((p) => (
-                                      <FoodItem
-                                        key={`${p.programId}-${p.foodTypeId}`}
-                                        program={p}
-                                        selfId={self.id}
-                                        isReserved={checkIsReserved(self.id, p)}
-                                        isActionLoading={reservingProgramIds.has(
-                                          p.programId
-                                        )}
-                                        mealCategory="dinner"
-                                        onToggleReserve={onToggleReserve}
-                                      />
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <div className="py-6 text-center text-xs text-[var(--mute)] opacity-35">
-                                    —
-                                  </div>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </>
-                  )}
+                    </React.Fragment>
+                  ))}
                 </tbody>
               </table>
-            </div>
-          ) : (
-            <div className="py-16 text-center bg-[var(--panel)] border border-[var(--line)] rounded-2xl flex flex-col items-center justify-center gap-2">
-              <EyeOffIcon className="w-8 h-8 text-[var(--mute)]" />
-              <p className="text-sm font-bold text-[var(--ink)]">
-                همه سلف‌ها پنهان شده‌اند
-              </p>
-              <button
-                type="button"
-                onClick={onShowAllSelfs}
-                className="px-3 py-1.5 text-xs font-bold bg-[var(--accent)] text-[var(--accent-ink)] rounded-xl cursor-pointer"
-              >
-                نمایش مجدد همه سلف‌ها
-              </button>
             </div>
           )}
         </div>
       )}
 
       {/* -------------------------------------------------------------
-          MODE B: CARDS VIEW (COLUMNS = DAYS, WITH LUNCH/DINNER SECTIONS)
+          MODE B: CARDS VIEW (COLUMNS = DAYS, WITH SEPARATED MEAL SECTIONS)
           ------------------------------------------------------------- */}
       {layoutMode === "cards" && (
         <div className="w-full px-2 sm:px-4 lg:px-6">
@@ -590,8 +534,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
               const dateKey = formatDateIso(day);
               const isToday = dateKey === todayIso;
               const reserveCount = getDayReserveCount(day);
-              const { lunchGroups, dinnerGroups, hasAnyFoods } =
-                getDayMealGroups(dateKey);
+              const daySections = getDayMealSections(dateKey);
 
               return (
                 <div
@@ -645,136 +588,72 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                     </div>
                   </div>
 
-                  {/* Column Body: Separated Lunch and Dinner */}
+                  {/* Column Body: Separated Meal Sections */}
                   <div className="p-2.5 flex-1 flex flex-col gap-4 min-h-[300px]">
-                    {hasAnyFoods ? (
-                      <>
-                        {/* Lunch Section */}
-                        {lunchGroups.length > 0 && (
-                          <div className="flex flex-col gap-2">
-                            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/60 text-xs font-bold">
-                              <SunIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                              <span>ناهار (پردیس)</span>
-                              <span className="text-[10px] font-normal mr-auto opacity-75">
-                                (
-                                {lunchGroups.reduce(
-                                  (acc, g) => acc + g.foods.length,
-                                  0
-                                )}
-                                )
-                              </span>
-                            </div>
-
-                            <div className="flex flex-col gap-2">
-                              {lunchGroups.map(({ self, foods }) => (
-                                <div
-                                  key={self.id}
-                                  className="p-2 rounded-xl bg-[var(--bg)]/70 border border-[var(--line)]/60"
-                                >
-                                  <div className="flex items-center justify-between gap-1.5 mb-1.5 pb-1 border-b border-[var(--line)]/50">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                                      <h4
-                                        className="text-[11px] font-bold text-[var(--ink)] truncate"
-                                        title={self.name}
-                                      >
-                                        {self.name}
-                                      </h4>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => onToggleHideSelf(self.id)}
-                                      title={`پنهان کردن ${self.name}`}
-                                      className="text-[var(--mute)] hover:text-[var(--warn)] p-0.5 cursor-pointer"
-                                    >
-                                      <EyeOffIcon className="w-3 h-3" />
-                                    </button>
-                                  </div>
-
-                                  <div className="flex flex-col gap-2">
-                                    {foods.map((p) => (
-                                      <FoodItem
-                                        key={`${p.programId}-${p.foodTypeId}`}
-                                        program={p}
-                                        selfId={self.id}
-                                        isReserved={checkIsReserved(self.id, p)}
-                                        isActionLoading={reservingProgramIds.has(
-                                          p.programId
-                                        )}
-                                        mealCategory="lunch"
-                                        onToggleReserve={onToggleReserve}
-                                      />
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
+                    {daySections.length > 0 ? (
+                      daySections.map(({ mealType, theme, groups, totalFoods }) => (
+                        <div key={mealType.id} className="flex flex-col gap-2">
+                          <div
+                            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold ${theme.bannerClass}`}
+                          >
+                            <MealIcon
+                              kind={theme.icon}
+                              className={`w-3.5 h-3.5 ${theme.iconClass}`}
+                            />
+                            <span>{mealType.name}</span>
+                            <span className="text-[10px] font-normal mr-auto opacity-75">
+                              ({totalFoods})
+                            </span>
                           </div>
-                        )}
 
-                        {/* Dinner Section */}
-                        {dinnerGroups.length > 0 && (
                           <div className="flex flex-col gap-2">
-                            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 text-xs font-bold">
-                              <MoonIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                              <span>شام (خوابگاه)</span>
-                              <span className="text-[10px] font-normal mr-auto opacity-75">
-                                (
-                                {dinnerGroups.reduce(
-                                  (acc, g) => acc + g.foods.length,
-                                  0
-                                )}
-                                )
-                              </span>
-                            </div>
-
-                            <div className="flex flex-col gap-2">
-                              {dinnerGroups.map(({ self, foods }) => (
-                                <div
-                                  key={self.id}
-                                  className="p-2 rounded-xl bg-[var(--bg)]/70 border border-[var(--line)]/60"
-                                >
-                                  <div className="flex items-center justify-between gap-1.5 mb-1.5 pb-1 border-b border-[var(--line)]/50">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
-                                      <h4
-                                        className="text-[11px] font-bold text-[var(--ink)] truncate"
-                                        title={self.name}
-                                      >
-                                        {self.name}
-                                      </h4>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => onToggleHideSelf(self.id)}
-                                      title={`پنهان کردن ${self.name}`}
-                                      className="text-[var(--mute)] hover:text-[var(--warn)] p-0.5 cursor-pointer"
+                            {groups.map(({ self, foods }) => (
+                              <div
+                                key={`${mealType.id}-${self.id}`}
+                                className="p-2 rounded-xl bg-[var(--bg)]/70 border border-[var(--line)]/60"
+                              >
+                                <div className="flex items-center justify-between gap-1.5 mb-1.5 pb-1 border-b border-[var(--line)]/50">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${theme.dotClass}`}
+                                    />
+                                    <h4
+                                      className="text-[11px] font-bold text-[var(--ink)] truncate"
+                                      title={self.name}
                                     >
-                                      <EyeOffIcon className="w-3 h-3" />
-                                    </button>
+                                      {self.name}
+                                    </h4>
                                   </div>
-
-                                  <div className="flex flex-col gap-2">
-                                    {foods.map((p) => (
-                                      <FoodItem
-                                        key={`${p.programId}-${p.foodTypeId}`}
-                                        program={p}
-                                        selfId={self.id}
-                                        isReserved={checkIsReserved(self.id, p)}
-                                        isActionLoading={reservingProgramIds.has(
-                                          p.programId
-                                        )}
-                                        mealCategory="dinner"
-                                        onToggleReserve={onToggleReserve}
-                                      />
-                                    ))}
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleHideSelf(self.id)}
+                                    title={`پنهان کردن ${self.name}`}
+                                    className="text-[var(--mute)] hover:text-[var(--warn)] p-0.5 cursor-pointer"
+                                  >
+                                    <EyeOffIcon className="w-3 h-3" />
+                                  </button>
                                 </div>
-                              ))}
-                            </div>
+
+                                <div className="flex flex-col gap-2">
+                                  {foods.map((p) => (
+                                    <FoodItem
+                                      key={renderProgramKey(p)}
+                                      program={p}
+                                      selfId={self.id}
+                                      isReserved={checkIsReserved(self.id, p)}
+                                      isActionLoading={reservingProgramIds.has(
+                                        p.programId
+                                      )}
+                                      mealTypes={orderedMealTypes}
+                                      onToggleReserve={onToggleReserve}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
                           </div>
-                        )}
-                      </>
+                        </div>
+                      ))
                     ) : (
                       <div className="py-16 text-center text-xs text-[var(--mute)] flex flex-col items-center justify-center gap-1.5 opacity-60">
                         <UtensilsIcon className="w-5 h-5" />
@@ -868,33 +747,37 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
             </div>
           </div>
 
-          {/* Separated Lunch & Dinner Sections */}
-          {currentDayMeals.hasAnyFoods ? (
+          {/* Separated Meal Sections */}
+          {currentDaySections.length > 0 ? (
             <div className="flex flex-col gap-6">
-              {/* Lunch Section */}
-              {currentDayMeals.lunchGroups.length > 0 && (
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-800/60 shadow-2xs">
-                    <SunIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                    <span className="text-sm font-extrabold">وعده ناهار (پردیس و رستوران‌ها)</span>
-                    <span className="text-xs text-amber-700 dark:text-amber-400 mr-auto font-medium">
-                      {currentDayMeals.lunchGroups.reduce(
-                        (acc, g) => acc + g.foods.length,
-                        0
-                      )}{" "}
-                      غذا
+              {currentDaySections.map(({ mealType, theme, groups, totalFoods }) => (
+                <div key={mealType.id} className="flex flex-col gap-3">
+                  <div
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border shadow-2xs ${theme.bannerClass}`}
+                  >
+                    <MealIcon
+                      kind={theme.icon}
+                      className={`w-4 h-4 ${theme.iconClass}`}
+                    />
+                    <span className="text-sm font-extrabold">
+                      وعده {mealType.name}
+                    </span>
+                    <span className={`text-xs mr-auto font-medium ${theme.subTextClass}`}>
+                      {totalFoods} غذا
                     </span>
                   </div>
 
                   <div className="flex flex-col gap-4">
-                    {currentDayMeals.lunchGroups.map(({ self, foods }) => (
+                    {groups.map(({ self, foods }) => (
                       <div
-                        key={self.id}
+                        key={`${mealType.id}-${self.id}`}
                         className="bg-[var(--panel)] border border-[var(--line)] rounded-2xl p-4 shadow-xs"
                       >
                         <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-[var(--line)]/60">
                           <div className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-amber-500" />
+                            <span
+                              className={`w-2 h-2 rounded-full ${theme.dotClass}`}
+                            />
                             <h3 className="text-sm font-bold text-[var(--ink)]">
                               {self.name}
                             </h3>
@@ -917,12 +800,12 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {foods.map((p) => (
                             <FoodItem
-                              key={`${p.programId}-${p.foodTypeId}`}
+                              key={renderProgramKey(p)}
                               program={p}
                               selfId={self.id}
                               isReserved={checkIsReserved(self.id, p)}
                               isActionLoading={reservingProgramIds.has(p.programId)}
-                              mealCategory="lunch"
+                              mealTypes={orderedMealTypes}
                               onToggleReserve={onToggleReserve}
                             />
                           ))}
@@ -931,69 +814,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                     ))}
                   </div>
                 </div>
-              )}
-
-              {/* Dinner Section */}
-              {currentDayMeals.dinnerGroups.length > 0 && (
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800/60 shadow-2xs">
-                    <MoonIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    <span className="text-sm font-extrabold">وعده شام (خوابگاه‌ها)</span>
-                    <span className="text-xs text-indigo-700 dark:text-indigo-400 mr-auto font-medium">
-                      {currentDayMeals.dinnerGroups.reduce(
-                        (acc, g) => acc + g.foods.length,
-                        0
-                      )}{" "}
-                      غذا
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col gap-4">
-                    {currentDayMeals.dinnerGroups.map(({ self, foods }) => (
-                      <div
-                        key={self.id}
-                        className="bg-[var(--panel)] border border-[var(--line)] rounded-2xl p-4 shadow-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-[var(--line)]/60">
-                          <div className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-indigo-500" />
-                            <h3 className="text-sm font-bold text-[var(--ink)]">
-                              {self.name}
-                            </h3>
-                            <span className="text-xs text-[var(--mute)]">
-                              ({foods.length} گزینه)
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => onToggleHideSelf(self.id)}
-                            title={`پنهان کردن ${self.name}`}
-                            className="text-xs text-[var(--mute)] hover:text-[var(--warn)] p-1 cursor-pointer flex items-center gap-1"
-                          >
-                            <EyeOffIcon className="w-3.5 h-3.5" />
-                            <span>پنهان</span>
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {foods.map((p) => (
-                            <FoodItem
-                              key={`${p.programId}-${p.foodTypeId}`}
-                              program={p}
-                              selfId={self.id}
-                              isReserved={checkIsReserved(self.id, p)}
-                              isActionLoading={reservingProgramIds.has(p.programId)}
-                              mealCategory="dinner"
-                              onToggleReserve={onToggleReserve}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              ))}
             </div>
           ) : (
             <div className="py-16 text-center bg-[var(--panel)] border border-[var(--line)] rounded-2xl flex flex-col items-center justify-center gap-2 shadow-2xs">

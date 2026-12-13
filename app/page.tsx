@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useSyncExternalStore } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import type { Self, DiningData, AuthState, Program } from "@/types";
 import { STORAGE_KEYS } from "@/api/constants";
 import {
@@ -17,6 +17,7 @@ import {
   submitReservation,
 } from "@/api/reservations";
 import { startOfWeek, formatDateIso } from "@/utils/date";
+import { getAvailableFilterMealTypes } from "@/utils/meal";
 import {
   LoginForm,
   Header,
@@ -291,6 +292,23 @@ export default function HomePage() {
     }
   };
 
+  const filterMealTypes = useMemo(
+    () =>
+      getAvailableFilterMealTypes(
+        data.mealTypes,
+        data.programs,
+        selectedMealFilter
+      ),
+    [data.mealTypes, data.programs, selectedMealFilter]
+  );
+
+  const handleResetFilters = useCallback(() => {
+    setSelectedSelfId(null);
+    setSelectedMealFilter("all");
+    setSearchQuery("");
+    setShowHidden(true);
+  }, []);
+
   // Prevent SSR flash
   if (!isClient) {
     return (
@@ -328,6 +346,7 @@ export default function HomePage() {
         username={auth.username}
         weekStart={weekStart}
         selfs={selfs}
+        mealTypes={filterMealTypes}
         selectedSelfId={selectedSelfId}
         selectedMealFilter={selectedMealFilter}
         searchQuery={searchQuery}
@@ -370,6 +389,7 @@ export default function HomePage() {
           reservingProgramIds={reservingIds}
           onToggleHideSelf={handleToggleHideSelf}
           onShowAllSelfs={handleShowAllSelfs}
+          onResetFilters={handleResetFilters}
           onLayoutModeChange={handleLayoutModeChange}
           onToggleReserve={handleToggleReserve}
         />

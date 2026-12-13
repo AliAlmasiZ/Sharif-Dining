@@ -5,29 +5,47 @@ export interface Self {
   active?: boolean;
 }
 
+export interface MealType {
+  id: number;
+  name: string;
+  disPriority?: number;
+  abbreviation?: string;
+}
+
 export interface FoodListItem {
+  id?: number;
+  name?: string;
   foodId?: number;
   foodName?: string;
   averageScore?: number;
+  voteCount?: number;
+  subsidyPercentage?: number;
   calorie?: number;
   description?: string;
 }
 
 export interface ProgramFoodType {
   foodTypeId?: number;
+  mealTypeId?: number;
+  foodId?: number;
   foodTypeTitle?: string;
   foodList?: FoodListItem[];
 }
 
 export interface Program {
   programId: number;
+  selfId?: number;
   date: string; // Format: YYYY-MM-DD
+  foodId?: number;
   foodName: string;
   foodTypeId: number;
   mealTypeId: number;
+  mealTypeName?: string;
   foodTypeTitle: string;
   price: number;
   hideInPanel: boolean;
+  priorReserveDate?: string;
+  dayTranslated?: string;
   programFoodTypes?: ProgramFoodType[];
 }
 
@@ -37,13 +55,20 @@ export interface UserReserve {
   selfId: number;
   programDate: string; // Format: YYYY-MM-DD
   foodTypeId: number;
+  foodId?: number;
   mealTypeId?: number;
   programId?: number;
+  price?: number;
+  selectedCount?: number;
+  remainedCount?: number;
+  foodNames?: string;
+  selfName?: string;
 }
 
 export interface ProgramsPayload {
   selfWeekPrograms?: Program[] | Program[][];
   userWeekReserves?: UserReserve[];
+  mealTypes?: MealType[];
 }
 
 export interface ApiResponse<T> {
@@ -107,6 +132,7 @@ export interface ReserveRequestPayload {
 export interface DiningData {
   programs: Record<number, Program[]>; // Keyed by selfId
   reserves: UserReserve[];
+  mealTypes?: MealType[];
 }
 
 export interface AuthState {
