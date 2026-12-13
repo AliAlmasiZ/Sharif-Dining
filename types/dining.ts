@@ -42,16 +42,22 @@ export interface Program {
   mealTypeId: number;
   mealTypeName?: string;
   foodTypeTitle: string;
+  besideFoodNames?: string;
   price: number;
   hideInPanel: boolean;
   priorReserveDate?: string;
   dayTranslated?: string;
+  reserveRuleViolated?: boolean;
+  cancelRuleViolated?: boolean;
   programFoodTypes?: ProgramFoodType[];
 }
 
 export interface UserReserve {
   id: number;
   selected: boolean;
+  consumed?: boolean;
+  forSale?: boolean;
+  sold?: boolean;
   selfId: number;
   programDate: string; // Format: YYYY-MM-DD
   foodTypeId: number;

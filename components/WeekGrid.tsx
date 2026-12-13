@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useState } from "react";
-import type { Self, Program, DiningData, MealType } from "@/types";
+import type { Self, Program, DiningData, MealType, UserReserve } from "@/types";
 import { FoodItem } from "./FoodItem";
 import { SelfManagerBar } from "./SelfManagerBar";
 import { formatPersian, formatDateIso, getWeekDays } from "@/utils/date";
@@ -96,9 +96,9 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
     [data.mealTypes, data.programs]
   );
 
-  const checkIsReserved = useCallback(
-    (selfId: number, program: Program): boolean =>
-      data.reserves.some((r) => doesReserveMatchProgram(r, selfId, program)),
+  const getMatchingReserve = useCallback(
+    (selfId: number, program: Program): UserReserve | undefined =>
+      data.reserves.find((r) => doesReserveMatchProgram(r, selfId, program)),
     [data.reserves]
   );
 
@@ -253,6 +253,22 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
 
   const renderProgramKey = (p: Program) =>
     `${p.programId}-${getProgramMealTypeId(p)}-${p.foodTypeId}-${getProgramFoodId(p) ?? ""}`;
+
+  const renderFoodCard = (selfId: number, p: Program) => {
+    const reserve = getMatchingReserve(selfId, p);
+    return (
+      <FoodItem
+        key={renderProgramKey(p)}
+        program={p}
+        selfId={selfId}
+        isReserved={Boolean(reserve)}
+        isConsumed={Boolean(reserve?.consumed)}
+        isActionLoading={reservingProgramIds.has(p.programId)}
+        mealTypes={orderedMealTypes}
+        onToggleReserve={onToggleReserve}
+      />
+    );
+  };
 
   return (
     <div className="w-full pb-16">
@@ -491,19 +507,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                               >
                                 {foods.length > 0 ? (
                                   <div className="flex flex-col gap-2">
-                                    {foods.map((p) => (
-                                      <FoodItem
-                                        key={renderProgramKey(p)}
-                                        program={p}
-                                        selfId={self.id}
-                                        isReserved={checkIsReserved(self.id, p)}
-                                        isActionLoading={reservingProgramIds.has(
-                                          p.programId
-                                        )}
-                                        mealTypes={orderedMealTypes}
-                                        onToggleReserve={onToggleReserve}
-                                      />
-                                    ))}
+                                    {foods.map((p) => renderFoodCard(self.id, p))}
                                   </div>
                                 ) : (
                                   <div className="py-6 text-center text-xs text-[var(--mute)] opacity-35">
@@ -635,19 +639,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                                 </div>
 
                                 <div className="flex flex-col gap-2">
-                                  {foods.map((p) => (
-                                    <FoodItem
-                                      key={renderProgramKey(p)}
-                                      program={p}
-                                      selfId={self.id}
-                                      isReserved={checkIsReserved(self.id, p)}
-                                      isActionLoading={reservingProgramIds.has(
-                                        p.programId
-                                      )}
-                                      mealTypes={orderedMealTypes}
-                                      onToggleReserve={onToggleReserve}
-                                    />
-                                  ))}
+                                  {foods.map((p) => renderFoodCard(self.id, p))}
                                 </div>
                               </div>
                             ))}
@@ -798,17 +790,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {foods.map((p) => (
-                            <FoodItem
-                              key={renderProgramKey(p)}
-                              program={p}
-                              selfId={self.id}
-                              isReserved={checkIsReserved(self.id, p)}
-                              isActionLoading={reservingProgramIds.has(p.programId)}
-                              mealTypes={orderedMealTypes}
-                              onToggleReserve={onToggleReserve}
-                            />
-                          ))}
+                          {foods.map((p) => renderFoodCard(self.id, p))}
                         </div>
                       </div>
                     ))}

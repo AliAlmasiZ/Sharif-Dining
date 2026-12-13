@@ -24,7 +24,8 @@ export const SelfManagerBar: React.FC<SelfManagerBarProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
 
-  const visibleCount = selfs.length - hiddenSelfIds.size;
+  const activeHiddenCount = selfs.filter((s) => hiddenSelfIds.has(s.id)).length;
+  const visibleCount = selfs.length - activeHiddenCount;
 
   return (
     <div className="w-full px-4 sm:px-6 mb-4">
@@ -52,7 +53,7 @@ export const SelfManagerBar: React.FC<SelfManagerBarProps> = ({
           </div>
 
           <div className="flex items-center gap-3 text-xs">
-            {hiddenSelfIds.size > 0 && (
+            {activeHiddenCount > 0 && (
               <button
                 type="button"
                 onClick={onShowAllSelfs}

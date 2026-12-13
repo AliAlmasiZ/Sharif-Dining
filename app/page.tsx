@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
-import type { Self, DiningData, AuthState, Program, CreditTransferInfo } from "@/types";
+import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import type { Self, DiningData, Program, CreditTransferInfo } from "@/types";
 import { STORAGE_KEYS } from "@/api/constants";
 import {
   getStoredAuth,
@@ -139,22 +139,37 @@ export default function HomePage() {
   const [isStatusError, setIsStatusError] = useState<boolean>(false);
   const [reservingIds, setReservingIds] = useState<Set<number>>(new Set());
 
+  const selfsRef = useRef<Self[]>([]);
+  const activeRequestIdRef = useRef<number>(0);
+  const isLoggingOutRef = useRef<boolean>(false);
+
   const handleLogout = useCallback(async (msg?: string) => {
+    if (isLoggingOutRef.current) return;
+    isLoggingOutRef.current = true;
+    activeRequestIdRef.current++;
+
+    const tokenToRevoke = auth.token;
+    const userToRevoke = auth.username;
+
+    clearStoredAuth();
+    selfsRef.current = [];
+    setSelfs([]);
+    setData({ programs: {}, reserves: [] });
+    setCreditInfo(null);
+    setLoading(false);
+    setStatusMessage(msg || "خارج شدید.");
+    setIsStatusError(false);
+
     try {
-      if (auth.token && auth.username) {
-        await logoutUser(auth.username, auth.token);
+      if (tokenToRevoke && userToRevoke) {
+        await logoutUser(userToRevoke, tokenToRevoke);
       }
     } finally {
-      clearStoredAuth();
-      setSelfs([]);
-      setData({ programs: {}, reserves: [] });
-      setCreditInfo(null);
-      setStatusMessage(msg || "خارج شدید.");
-      setIsStatusError(false);
+      isLoggingOutRef.current = false;
     }
   }, [auth.token, auth.username]);
 
-  // Load week programs and user reservations
+  // Load week programs, user reservations, and credit balance
   const loadWeek = useCallback(
     async (targetWeek: Date, authToken: string, knownSelfs?: Self[]) => {
       if (!authToken) {
@@ -163,14 +178,18 @@ export default function HomePage() {
         return;
       }
 
+      const requestId = ++activeRequestIdRef.current;
       setLoading(true);
       setStatusMessage("در حال دریافت برنامه غذایی و رزروها...");
       setIsStatusError(false);
 
       try {
-        let currentSelfs = knownSelfs && knownSelfs.length ? knownSelfs : selfs;
+        let currentSelfs =
+          knownSelfs && knownSelfs.length ? knownSelfs : selfsRef.current;
         if (!currentSelfs.length) {
           currentSelfs = await getSelfs(authToken);
+          if (requestId !== activeRequestIdRef.current) return;
+          selfsRef.current = currentSelfs;
           setSelfs(currentSelfs);
         }
 
@@ -179,6 +198,8 @@ export default function HomePage() {
           loadAllWeekData(currentSelfs, dateIso, authToken),
           getCreditInfo(authToken),
         ]);
+
+        if (requestId !== activeRequestIdRef.current) return;
 
         if (creditResult.status === "fulfilled") {
           setCreditInfo(creditResult.value);
@@ -201,16 +222,19 @@ export default function HomePage() {
           setIsStatusError(false);
         }
       } catch (err: unknown) {
+        if (requestId !== activeRequestIdRef.current) return;
         const errorMsg =
           err instanceof Error ? err.message : "خطا در دریافت اطلاعات.";
         toast.error(errorMsg);
         setStatusMessage("خطا: " + errorMsg);
         setIsStatusError(true);
       } finally {
-        setLoading(false);
+        if (requestId === activeRequestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [selfs]
+    []
   );
 
   // Setup unauthorized interceptor
@@ -220,47 +244,47 @@ export default function HomePage() {
     });
   }, [handleLogout]);
 
-  // Initial data load when token is available on mount
+  // Load week data whenever auth token or selected week changes
   useEffect(() => {
     if (!auth.token) return;
 
     let cancelled = false;
-    const fetchInitialData = async () => {
+    const fetchWeek = async () => {
       await Promise.resolve();
       if (!cancelled) {
         loadWeek(weekStart, auth.token);
       }
     };
 
-    fetchInitialData();
+    fetchWeek();
     return () => {
       cancelled = true;
     };
   }, [auth.token, loadWeek, weekStart]);
 
-  const handleLoginSuccess = (newAuth: AuthState) => {
+  const handleLoginSuccess = () => {
     setStatusMessage("");
-    loadWeek(weekStart, newAuth.token);
   };
 
   const handlePrevWeek = () => {
     const nextDate = new Date(weekStart);
     nextDate.setDate(nextDate.getDate() - 7);
     setWeekStart(nextDate);
-    if (auth.token) loadWeek(nextDate, auth.token);
   };
 
   const handleNextWeek = () => {
     const nextDate = new Date(weekStart);
     nextDate.setDate(nextDate.getDate() + 7);
     setWeekStart(nextDate);
-    if (auth.token) loadWeek(nextDate, auth.token);
   };
 
   const handleTodayWeek = () => {
     const todayStart = startOfWeek(new Date());
-    setWeekStart(todayStart);
-    if (auth.token) loadWeek(todayStart, auth.token);
+    if (formatDateIso(todayStart) !== formatDateIso(weekStart)) {
+      setWeekStart(todayStart);
+    } else if (auth.token) {
+      loadWeek(weekStart, auth.token);
+    }
   };
 
   const handleToggleReserve = async (
@@ -274,7 +298,7 @@ export default function HomePage() {
     setIsStatusError(false);
 
     try {
-      await submitReservation(
+      const res = await submitReservation(
         program.programId,
         {
           foodTypeId: program.foodTypeId,
@@ -286,7 +310,12 @@ export default function HomePage() {
         auth.token
       );
 
-      // Reload current week to update reservation counts and user reservation states
+      const fallbackMsg = currentlyReserved
+        ? `رزرو ${program.foodName} لغو شد.`
+        : `${program.foodName} رزرو شد.`;
+      toast.success(res?.messageFa || fallbackMsg);
+
+      // Reload current week to update reservation counts, balance, and user reservation states
       await loadWeek(weekStart, auth.token);
     } catch (err: unknown) {
       const errorMsg =

@@ -67,10 +67,18 @@ export function saveStoredAuth(auth: AuthState): void {
  */
 export function clearStoredAuth(): void {
   if (typeof window === "undefined") return;
+  const hadAuth = Boolean(
+    localStorage.getItem(STORAGE_KEYS.TOKEN) ||
+      localStorage.getItem(STORAGE_KEYS.USER) ||
+      cachedAuth.token ||
+      cachedAuth.username
+  );
   localStorage.removeItem(STORAGE_KEYS.TOKEN);
   localStorage.removeItem(STORAGE_KEYS.USER);
   cachedAuth = EMPTY_AUTH;
-  notifyListeners();
+  if (hadAuth) {
+    notifyListeners();
+  }
 }
 
 /**

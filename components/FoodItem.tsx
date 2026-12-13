@@ -2,7 +2,11 @@
 
 import React from "react";
 import type { MealType, Program } from "@/types";
-import { formatPersianMoney, formatPersianNumber } from "@/utils/date";
+import {
+  formatPersianDateTime,
+  formatPersianMoney,
+  formatPersianNumber,
+} from "@/utils/date";
 import {
   getMealTheme,
   getProgramAverageScore,
@@ -16,6 +20,7 @@ interface FoodItemProps {
   program: Program;
   selfId: number;
   isReserved: boolean;
+  isConsumed?: boolean;
   isActionLoading: boolean;
   mealTypes?: MealType[];
   onToggleReserve: (program: Program, selfId: number, isReserved: boolean) => void;
@@ -25,6 +30,7 @@ export const FoodItem: React.FC<FoodItemProps> = ({
   program,
   selfId,
   isReserved,
+  isConsumed = false,
   isActionLoading,
   mealTypes,
   onToggleReserve,
@@ -32,10 +38,27 @@ export const FoodItem: React.FC<FoodItemProps> = ({
   const averageScore = getProgramAverageScore(program);
   const voteCount = getProgramVoteCount(program);
   const priceInToman = Math.round(program.price / 10);
+  const priorDeadline = formatPersianDateTime(program.priorReserveDate);
 
   const mealTypeId = getProgramMealTypeId(program);
   const mealBadgeLabel = getProgramMealName(program, mealTypes);
   const mealTheme = getMealTheme(mealTypeId);
+
+  const isRuleLocked =
+    isConsumed ||
+    (isReserved
+      ? program.cancelRuleViolated === true
+      : program.reserveRuleViolated === true);
+
+  const actionLabel = isConsumed
+    ? "مصرف شده"
+    : isReserved
+    ? program.cancelRuleViolated
+      ? "مهلت لغو گذشته"
+      : "لغو رزرو"
+    : program.reserveRuleViolated
+    ? "مهلت رزرو گذشته"
+    : "رزرو غذا";
 
   return (
     <div
@@ -54,10 +77,16 @@ export const FoodItem: React.FC<FoodItemProps> = ({
           {isReserved && (
             <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950 px-2 py-0.5 rounded-full shadow-2xs">
               <CheckCircleIcon className="w-3 h-3" />
-              <span>رزرو شده</span>
+              <span>{isConsumed ? "مصرف شده" : "رزرو شده"}</span>
             </span>
           )}
         </div>
+
+        {program.besideFoodNames && program.besideFoodNames.trim() && (
+          <p className="mt-1 text-[11px] text-[var(--mute)] truncate" title={program.besideFoodNames}>
+            همراه: {program.besideFoodNames}
+          </p>
+        )}
 
         {/* Metadata: Meal type & Star score */}
         <div className="flex flex-wrap items-center gap-1.5 mt-2">
@@ -90,7 +119,7 @@ export const FoodItem: React.FC<FoodItemProps> = ({
         </div>
       </div>
 
-      {/* Footer: Price and Reserve CTA */}
+      {/* Footer: Price, Deadline and Reserve CTA */}
       <div className="pt-2 border-t border-[var(--line)]/60 flex flex-col gap-2">
         <div className="flex items-baseline justify-between text-xs">
           <span className="text-[11px] text-[var(--mute)]">قیمت:</span>
@@ -105,14 +134,25 @@ export const FoodItem: React.FC<FoodItemProps> = ({
           </div>
         </div>
 
+        {priorDeadline && (
+          <div className="flex items-center justify-between text-[10px] text-[var(--mute)]">
+            <span>مهلت تغییر:</span>
+            <span className="font-medium">{priorDeadline}</span>
+          </div>
+        )}
+
         <button
           type="button"
-          disabled={isActionLoading}
+          disabled={isActionLoading || isRuleLocked}
           onClick={() => onToggleReserve(program, selfId, isReserved)}
-          className={`w-full min-h-[36px] py-1.5 px-3 text-xs font-semibold rounded-lg transition-all duration-150 flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-wait ${
-            isReserved
-              ? "bg-[var(--panel)] text-[var(--warn)] border border-[var(--warn)]/40 hover:bg-[var(--warn-bg)] focus-visible:ring-[var(--warn)]"
-              : "bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] active:scale-[0.98] shadow-xs focus-visible:ring-[var(--accent)]"
+          className={`w-full min-h-[36px] py-1.5 px-3 text-xs font-semibold rounded-lg transition-all duration-150 flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+            isActionLoading
+              ? "opacity-50 cursor-wait bg-[var(--accent)] text-[var(--accent-ink)]"
+              : isRuleLocked
+              ? "bg-[var(--bg)] text-[var(--mute)] border border-[var(--line)] opacity-70 cursor-not-allowed"
+              : isReserved
+              ? "cursor-pointer bg-[var(--panel)] text-[var(--warn)] border border-[var(--warn)]/40 hover:bg-[var(--warn-bg)] focus-visible:ring-[var(--warn)]"
+              : "cursor-pointer bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] active:scale-[0.98] shadow-xs focus-visible:ring-[var(--accent)]"
           }`}
           aria-label={
             isReserved
@@ -145,10 +185,8 @@ export const FoodItem: React.FC<FoodItemProps> = ({
               </svg>
               <span>در حال ارسال...</span>
             </>
-          ) : isReserved ? (
-            <span>لغو رزرو</span>
           ) : (
-            <span>رزرو غذا</span>
+            <span>{actionLabel}</span>
           )}
         </button>
       </div>

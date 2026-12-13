@@ -23,14 +23,22 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const loadCaptcha = useCallback(async () => {
+  const loadCaptcha = useCallback(async (clearError = false) => {
     setCaptchaLoading(true);
     try {
       const data = await fetchCaptcha();
       setCaptcha(data);
       setCaptchaText("");
+      if (clearError) {
+        setErrorMessage("");
+      }
     } catch (err: unknown) {
       console.error("Failed to load captcha:", err);
+      const message =
+        err instanceof Error
+          ? err.message
+          : "خطا در دریافت کد امنیتی. لطفاً دوباره تلاش کنید.";
+      setErrorMessage((prev) => (clearError ? message : prev || message));
     } finally {
       setCaptchaLoading(false);
     }
@@ -47,6 +55,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({
       })
       .catch((err: unknown) => {
         console.error("Failed to load captcha:", err);
+        if (!ignore) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : "خطا در دریافت کد امنیتی. لطفاً دوباره تلاش کنید.";
+          setErrorMessage(message);
+        }
       })
       .finally(() => {
         if (!ignore) {
@@ -184,7 +199,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
               </label>
               <button
                 type="button"
-                onClick={loadCaptcha}
+                onClick={() => loadCaptcha(true)}
                 disabled={loading || captchaLoading}
                 className="text-[11px] text-[var(--accent)] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
@@ -207,7 +222,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
               <div
                 onClick={() => {
                   if (!loading && !captchaLoading) {
-                    loadCaptcha();
+                    loadCaptcha(true);
                   }
                 }}
                 title="برای دریافت کد جدید کلیک کنید"

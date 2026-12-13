@@ -32,6 +32,23 @@ export function formatPersian(d: Date, options: Intl.DateTimeFormatOptions = {})
 }
 
 /**
+ * Parse a server date-time string (e.g. "2026-12-14 08:00:00") and format as Persian date/time.
+ */
+export function formatPersianDateTime(raw?: string): string | null {
+  if (!raw || !raw.trim()) return null;
+  const normalized = raw.trim().replace(" ", "T");
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return formatPersian(parsed, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+/**
  * Format number as Persian localized currency string.
  */
 export function formatPersianMoney(n: number | string): string {
