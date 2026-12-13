@@ -49,6 +49,16 @@ export function formatPersianDateTime(raw?: string): string | null {
 }
 
 /**
+ * Convert a Rial amount returned by the API into Toman (rounded, preserving sign cleanly).
+ */
+export function rialToToman(rial: number): number {
+  if (Number.isNaN(rial)) return 0;
+  const absToman = Math.round(Math.abs(rial) / 10);
+  if (absToman === 0) return 0;
+  return rial < 0 ? -absToman : absToman;
+}
+
+/**
  * Format number as Persian localized currency string.
  */
 export function formatPersianMoney(n: number | string): string {

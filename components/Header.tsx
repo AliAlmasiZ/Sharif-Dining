@@ -154,9 +154,9 @@ export const Header: React.FC<HeaderProps> = ({
                   موجودی:
                 </span>
                 <span dir="ltr" className="inline-block">
-                  {balanceInfo.formattedRial}
+                  {balanceInfo.formattedToman}
                 </span>
-                <span className="text-[10px] font-normal opacity-80">ریال</span>
+                <span className="text-[10px] font-normal opacity-80">تومان</span>
               </div>
             )}
 

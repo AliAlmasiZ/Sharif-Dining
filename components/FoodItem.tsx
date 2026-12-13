@@ -6,6 +6,7 @@ import {
   formatPersianDateTime,
   formatPersianMoney,
   formatPersianNumber,
+  rialToToman,
 } from "@/utils/date";
 import {
   getMealTheme,
@@ -37,7 +38,7 @@ export const FoodItem: React.FC<FoodItemProps> = ({
 }) => {
   const averageScore = getProgramAverageScore(program);
   const voteCount = getProgramVoteCount(program);
-  const priceInToman = Math.round(program.price / 10);
+  const priceInToman = rialToToman(program.price);
   const priorDeadline = formatPersianDateTime(program.priorReserveDate);
 
   const mealTypeId = getProgramMealTypeId(program);
@@ -124,13 +125,8 @@ export const FoodItem: React.FC<FoodItemProps> = ({
         <div className="flex items-baseline justify-between text-xs">
           <span className="text-[11px] text-[var(--mute)]">قیمت:</span>
           <div className="text-left font-bold text-[var(--ink)]">
-            <span>{formatPersianMoney(program.price)}</span>{" "}
-            <span className="text-[10px] font-normal text-[var(--mute)]">ریال</span>
-            {program.price > 0 && (
-              <span className="text-[10px] text-[var(--mute)] mr-1">
-                ({formatPersianMoney(priceInToman)} ت)
-              </span>
-            )}
+            <span>{formatPersianMoney(priceInToman)}</span>{" "}
+            <span className="text-[10px] font-normal text-[var(--mute)]">تومان</span>
           </div>
         </div>
 

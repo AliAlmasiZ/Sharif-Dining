@@ -5,6 +5,7 @@ import type { CreditTransferInfo, DiningData, Self } from "@/types";
 import {
   formatPersianMoney,
   formatPersianNumber,
+  rialToToman,
 } from "@/utils/date";
 import { getCreditBalanceDisplay } from "@/utils/credit";
 import {
@@ -71,13 +72,12 @@ export const StatsSummary: React.FC<StatsSummaryProps> = ({
         count: mealCounts.get(mt.id) || 0,
       }));
 
-    const priceInToman = Math.round(totalPrice / 10);
+    const totalToman = rialToToman(totalPrice);
 
     return {
       count,
       mealBreakdown,
-      totalPrice,
-      priceInToman,
+      totalToman,
       activeSelfsCount: selfs.length,
     };
   }, [data, selfs]);
@@ -121,16 +121,9 @@ export const StatsSummary: React.FC<StatsSummaryProps> = ({
                 }`}
               >
                 <span dir="ltr" className="inline-block">
-                  {balanceInfo.formattedRial}
+                  {balanceInfo.formattedToman}
                 </span>{" "}
-                <span className="text-xs font-normal text-[var(--mute)]">ریال</span>
-                <span className="text-[10px] text-[var(--mute)] mr-1 hidden md:inline">
-                  (
-                  <span dir="ltr" className="inline-block">
-                    {balanceInfo.formattedToman}
-                  </span>{" "}
-                  تومان)
-                </span>
+                <span className="text-xs font-normal text-[var(--mute)]">تومان</span>
               </div>
             ) : (
               <div className="text-sm font-bold text-[var(--mute)]">
@@ -173,13 +166,8 @@ export const StatsSummary: React.FC<StatsSummaryProps> = ({
           <div className="min-w-0">
             <div className="text-[11px] text-[var(--mute)]">مجموع هزینه رزروها</div>
             <div className="text-sm sm:text-base font-bold text-[var(--ink)] truncate">
-              {formatPersianMoney(stats.totalPrice)}{" "}
-              <span className="text-xs font-normal text-[var(--mute)]">ریال</span>
-              {stats.totalPrice > 0 && (
-                <span className="text-[10px] text-[var(--mute)] mr-1 hidden md:inline">
-                  ({formatPersianMoney(stats.priceInToman)} تومان)
-                </span>
-              )}
+              {formatPersianMoney(stats.totalToman)}{" "}
+              <span className="text-xs font-normal text-[var(--mute)]">تومان</span>
             </div>
           </div>
         </div>
