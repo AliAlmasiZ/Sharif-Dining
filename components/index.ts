@@ -7,3 +7,4 @@ export * from "./StatsSummary";
 export * from "./Icons";
 export * from "./SelfManagerBar";
 export * from "./Toast";
+export * from "./ThemeToggle";

@@ -9,4 +9,5 @@ export const STORAGE_KEYS = {
   USER: "dining_user",
   HIDDEN_SELFS: "dining_hidden_selfs",
   MATRIX_ORIENTATION: "dining_matrix_orientation",
+  THEME: "dining_theme",
 } as const;

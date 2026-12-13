@@ -4,6 +4,7 @@ import React from "react";
 import type { CreditTransferInfo, MealType, Self } from "@/types";
 import { formatPersian } from "@/utils/date";
 import { getCreditBalanceDisplay } from "@/utils/credit";
+import { ThemeToggle } from "./ThemeToggle";
 import {
   CalendarIcon,
   ChevronRightIcon,
@@ -175,6 +176,8 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
+            <ThemeToggle />
+
             {username && (
               <div className="flex items-center gap-2 bg-[var(--bg)] px-3 py-1.5 rounded-xl border border-[var(--line)] text-xs text-[var(--ink)] font-medium">
                 <UserIcon className="w-3.5 h-3.5 text-[var(--mute)]" />
@@ -250,7 +253,7 @@ export const Header: React.FC<HeaderProps> = ({
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder="جستجوی غذا..."
-                className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-[var(--panel)] border border-[var(--line)] text-[var(--ink)] placeholder:text-zinc-400 focus:outline-none focus:border-[var(--accent)] shadow-2xs text-xs"
+                className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-[var(--panel)] border border-[var(--line)] text-[var(--ink)] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[var(--accent)] shadow-2xs text-xs"
               />
             </div>
           </div>

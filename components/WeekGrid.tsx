@@ -683,7 +683,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                       ? "bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] shadow-xs"
                       : isToday
                       ? "bg-[var(--panel)] border-emerald-500 text-[var(--ink)]"
-                      : "bg-[var(--panel)] border-[var(--line)] text-[var(--ink)] hover:border-zinc-400"
+                      : "bg-[var(--panel)] border-[var(--line)] text-[var(--ink)] hover:border-zinc-400 dark:hover:border-zinc-600"
                   }`}
                 >
                   <div className="flex items-center gap-1">

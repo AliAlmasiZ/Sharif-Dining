@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { loginUser, fetchCaptcha } from "@/api/auth";
 import type { AuthState, CaptchaData } from "@/types";
 import { UtensilsIcon, EyeIcon, EyeOffIcon, RefreshCwIcon } from "./Icons";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface LoginFormProps {
   initialUsername?: string;
@@ -117,7 +118,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-b from-[var(--bg)] via-[var(--bg)] to-[var(--panel)]">
-      <div className="w-full max-w-sm bg-[var(--panel)] border border-[var(--line)] rounded-3xl p-6 sm:p-8 shadow-sm transition-all">
+      <div className="relative w-full max-w-sm bg-[var(--panel)] border border-[var(--line)] rounded-3xl p-6 sm:p-8 shadow-sm transition-all">
+        <ThemeToggle className="absolute top-4 left-4" />
         {/* Logo and header */}
         <div className="flex flex-col items-center mb-6 text-center">
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-700 to-emerald-500 text-white flex items-center justify-center mb-3 shadow-md">
@@ -149,7 +151,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Student ID"
               disabled={loading}
-              className="w-full px-3.5 py-2.5 bg-[var(--bg)] border border-[var(--line)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 transition-all placeholder:text-zinc-400 font-mono"
+              className="w-full px-3.5 py-2.5 bg-[var(--bg)] text-[var(--ink)] border border-[var(--line)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 transition-all placeholder:text-zinc-400 dark:placeholder:text-zinc-500 font-mono"
             />
           </div>
 
@@ -171,7 +173,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 disabled={loading}
-                className="w-full pl-3.5 pr-10 py-2.5 bg-[var(--bg)] border border-[var(--line)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 transition-all placeholder:text-zinc-400 font-mono"
+                className="w-full pl-3.5 pr-10 py-2.5 bg-[var(--bg)] text-[var(--ink)] border border-[var(--line)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 transition-all placeholder:text-zinc-400 dark:placeholder:text-zinc-500 font-mono"
               />
               <button
                 type="button"
@@ -217,7 +219,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
                 onChange={(e) => setCaptchaText(e.target.value)}
                 placeholder="کد تصویر"
                 disabled={loading}
-                className="flex-1 min-w-0 px-3.5 py-2.5 bg-[var(--bg)] border border-[var(--line)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 transition-all placeholder:text-zinc-400 font-mono text-center tracking-widest"
+                className="flex-1 min-w-0 px-3.5 py-2.5 bg-[var(--bg)] text-[var(--ink)] border border-[var(--line)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 transition-all placeholder:text-zinc-400 dark:placeholder:text-zinc-500 font-mono text-center tracking-widest"
               />
               <div
                 onClick={() => {
