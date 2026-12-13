@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
-import type { MealType, Self } from "@/types";
+import type { CreditTransferInfo, MealType, Self } from "@/types";
 import { formatPersian } from "@/utils/date";
+import { getCreditBalanceDisplay } from "@/utils/credit";
 import {
   CalendarIcon,
   ChevronRightIcon,
@@ -14,10 +15,12 @@ import {
   LayoutGridIcon,
   ListIcon,
   UtensilsIcon,
+  WalletIcon,
 } from "./Icons";
 
 interface HeaderProps {
   username: string;
+  creditInfo?: CreditTransferInfo | null;
   weekStart: Date;
   selfs: Self[];
   mealTypes: MealType[];
@@ -41,6 +44,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   username,
+  creditInfo,
   weekStart,
   selfs,
   mealTypes,
@@ -70,6 +74,8 @@ export const Header: React.FC<HeaderProps> = ({
     month: "long",
     year: "numeric",
   });
+
+  const balanceInfo = getCreditBalanceDisplay(creditInfo);
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--panel)]/95 backdrop-blur-md border-b border-[var(--line)] shadow-xs transition-colors">
@@ -132,8 +138,28 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          {/* User & Refresh controls */}
-          <div className="flex items-center gap-2">
+          {/* User, Balance & Refresh controls */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {balanceInfo.hasBalance && (
+              <div
+                title={balanceInfo.tooltip}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold shadow-2xs ${
+                  balanceInfo.isNegative
+                    ? "bg-[var(--warn-bg)] text-[var(--warn)] border-[var(--warn)]/30"
+                    : "bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/60"
+                }`}
+              >
+                <WalletIcon className="w-3.5 h-3.5 shrink-0" />
+                <span className="text-[11px] font-medium opacity-80 hidden sm:inline">
+                  موجودی:
+                </span>
+                <span dir="ltr" className="inline-block">
+                  {balanceInfo.formattedRial}
+                </span>
+                <span className="text-[10px] font-normal opacity-80">ریال</span>
+              </div>
+            )}
+
             {onRefresh && (
               <button
                 type="button"

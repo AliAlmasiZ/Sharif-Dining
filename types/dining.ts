@@ -135,6 +135,12 @@ export interface DiningData {
   mealTypes?: MealType[];
 }
 
+export interface CreditTransferInfo {
+  minCreditTransferAmount?: number;
+  maxCreditTransferAmount?: number;
+  messages?: string[];
+}
+
 export interface AuthState {
   token: string;
   username: string;

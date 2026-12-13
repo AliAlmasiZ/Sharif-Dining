@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
-import type { Self, DiningData, AuthState, Program } from "@/types";
+import type { Self, DiningData, AuthState, Program, CreditTransferInfo } from "@/types";
 import { STORAGE_KEYS } from "@/api/constants";
 import {
   getStoredAuth,
@@ -13,6 +13,7 @@ import {
 import { setUnauthorizedHandler } from "@/api/client";
 import {
   getSelfs,
+  getCreditInfo,
   loadAllWeekData,
   submitReservation,
 } from "@/api/reservations";
@@ -46,6 +47,7 @@ export default function HomePage() {
   const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
   const [selfs, setSelfs] = useState<Self[]>([]);
   const [data, setData] = useState<DiningData>({ programs: {}, reserves: [] });
+  const [creditInfo, setCreditInfo] = useState<CreditTransferInfo | null>(null);
   const [selectedSelfId, setSelectedSelfId] = useState<number | null>(null);
   const [selectedMealFilter, setSelectedMealFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -146,6 +148,7 @@ export default function HomePage() {
       clearStoredAuth();
       setSelfs([]);
       setData({ programs: {}, reserves: [] });
+      setCreditInfo(null);
       setStatusMessage(msg || "خارج شدید.");
       setIsStatusError(false);
     }
@@ -172,12 +175,20 @@ export default function HomePage() {
         }
 
         const dateIso = formatDateIso(targetWeek);
-        const { data: weekData, failedCount } = await loadAllWeekData(
-          currentSelfs,
-          dateIso,
-          authToken
-        );
+        const [weekResult, creditResult] = await Promise.allSettled([
+          loadAllWeekData(currentSelfs, dateIso, authToken),
+          getCreditInfo(authToken),
+        ]);
 
+        if (creditResult.status === "fulfilled") {
+          setCreditInfo(creditResult.value);
+        }
+
+        if (weekResult.status === "rejected") {
+          throw weekResult.reason;
+        }
+
+        const { data: weekData, failedCount } = weekResult.value;
         setData(weekData);
 
         if (failedCount > 0) {
@@ -344,6 +355,7 @@ export default function HomePage() {
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)]">
       <Header
         username={auth.username}
+        creditInfo={creditInfo}
         weekStart={weekStart}
         selfs={selfs}
         mealTypes={filterMealTypes}
@@ -367,7 +379,12 @@ export default function HomePage() {
         isLoading={loading}
       />
 
-      <StatsSummary data={data} selfs={selfs} />
+      <StatsSummary
+        data={data}
+        selfs={selfs}
+        creditInfo={creditInfo}
+        isLoading={loading}
+      />
 
       <StatusAlert
         message={statusMessage}

@@ -41,6 +41,15 @@ export function formatPersianMoney(n: number | string): string {
 }
 
 /**
+ * Format signed money amount cleanly in Persian digits with explicit minus sign.
+ */
+export function formatSignedPersianMoney(n: number): string {
+  if (isNaN(n)) return "۰";
+  const formatted = Math.abs(n).toLocaleString("fa-IR");
+  return n < 0 ? `-${formatted}` : formatted;
+}
+
+/**
  * Format any number into Persian digits with optional fraction digits.
  */
 export function formatPersianNumber(n: number | string, maximumFractionDigits: number = 1): string {

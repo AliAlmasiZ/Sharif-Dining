@@ -6,9 +6,21 @@ import type {
   UserReserve,
   MealType,
   DiningData,
+  CreditTransferInfo,
   ReserveRequestPayload,
   ApiResponse,
 } from "@/types";
+
+function extractErrorPayload<T>(err: unknown): T | undefined {
+  if (
+    err instanceof Error &&
+    "payload" in err &&
+    (err as { payload?: ApiResponse<T> }).payload
+  ) {
+    return (err as { payload?: ApiResponse<T> }).payload?.payload;
+  }
+  return undefined;
+}
 
 /**
  * Fetch the list of available dining locations (Selfs).
@@ -22,17 +34,27 @@ export async function getSelfs(token: string): Promise<Self[]> {
     const res = await apiFetch<ApiResponse<Self[]>>("/reservations/selfs", { token });
     return res.payload || [];
   } catch (err: unknown) {
-    // If the server responded with a payload despite the non-success code,
-    // use it rather than propagating the error.
-    if (
-      err instanceof Error &&
-      "payload" in err &&
-      (err as { payload?: ApiResponse<Self[]> }).payload
-    ) {
-      const payload = (err as { payload?: ApiResponse<Self[]> }).payload;
-      if (payload?.payload && Array.isArray(payload.payload) && payload.payload.length > 0) {
-        return payload.payload;
-      }
+    const fallback = extractErrorPayload<Self[]>(err);
+    if (Array.isArray(fallback) && fallback.length > 0) {
+      return fallback;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Fetch user credit / transferable balance info.
+ */
+export async function getCreditInfo(token: string): Promise<CreditTransferInfo | null> {
+  try {
+    const res = await apiFetch<ApiResponse<CreditTransferInfo>>("/credit-transfers", {
+      token,
+    });
+    return res.payload ?? null;
+  } catch (err: unknown) {
+    const fallback = extractErrorPayload<CreditTransferInfo>(err);
+    if (fallback && typeof fallback === "object") {
+      return fallback;
     }
     throw err;
   }
@@ -56,15 +78,9 @@ export async function getWeekPrograms(
     );
     return res.payload || {};
   } catch (err: unknown) {
-    if (
-      err instanceof Error &&
-      "payload" in err &&
-      (err as { payload?: ApiResponse<ProgramsPayload> }).payload
-    ) {
-      const apiPayload = (err as { payload?: ApiResponse<ProgramsPayload> }).payload;
-      if (apiPayload?.payload && typeof apiPayload.payload === "object") {
-        return apiPayload.payload;
-      }
+    const fallback = extractErrorPayload<ProgramsPayload>(err);
+    if (fallback && typeof fallback === "object") {
+      return fallback;
     }
     throw err;
   }
